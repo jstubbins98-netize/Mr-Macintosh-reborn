@@ -4,7 +4,7 @@ A small, retro macOS companion written in Python. It brings back Steve Jobs'
 lost 1982 Easter egg: a little man in a hat who lives inside your Mac's menus.
 He runs entirely on your computer, with no account and no subscription.
 
-![What he looks like](preview/popup_wave.png)
+![What he looks like](preview/perch_idle.png)
 
 ## What he does
 
