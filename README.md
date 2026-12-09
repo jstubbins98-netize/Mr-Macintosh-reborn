@@ -138,13 +138,3 @@ python3 -m unittest discover -s tests    # run the tests
 | `mr_macintosh/sounds.py` | Sosumi and the floppy-drive click |
 | `mr_macintosh/macapp.py` | Menu bar icon, pop-up, perch, dialog, and event watchers (PyObjC) |
 | `mr_macintosh/config.py` | Settings file |
-
-### Notes on the concept
-
-- The concept mentions Apple's on-device Foundation Models. Apple only offers
-  that framework to Swift, so this Python version uses Ollama for its local
-  brain.
-- The concept targets under 30 MB of memory for a Swift app. A Python
-  process with PyObjC and Pillow uses more than that while idle (often 60 to
-  90 MB). The language model itself only loads when he speaks, and Ollama
-  unloads it two minutes later.
