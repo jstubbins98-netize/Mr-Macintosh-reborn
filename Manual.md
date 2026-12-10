@@ -68,6 +68,17 @@ lines, and he can't answer questions.
 Mr. Macintosh **does not install Ollama for you**. When he can't find it, he
 shows a notice that points you to this section.
 
+There are two ways to install Ollama. Pick one:
+
+- **[Option A: Download it from the Ollama website](#option-a-download-from-the-ollama-website)**.
+  Easiest if you've never used Terminal much.
+- **[Option B: Install it with Homebrew](#option-b-install-with-homebrew)**.
+  Handy if you already use Homebrew, or want updates with one command.
+
+Then finish with [Download his language model](#download-his-language-model).
+
+### Option A: Download from the Ollama website
+
 1. Go to [ollama.com/download](https://ollama.com/download) and click
    **Download for macOS**.
 2. Open the downloaded file. If it's a `.zip`, double-click it to unzip it.
@@ -75,14 +86,112 @@ shows a notice that points you to this section.
 4. Open **Ollama** from Applications. If macOS asks whether you're sure you
    want to open it, click **Open**. A small llama icon appears in your menu
    bar, which means Ollama is running.
-5. Download the language model he uses. In Terminal, type:
+
+Now go to [Download his language model](#download-his-language-model).
+
+### Option B: Install with Homebrew
+
+[Homebrew](https://brew.sh) is a free tool that installs programs from
+Terminal. If you don't have it yet, install it first.
+
+#### Installing Homebrew
+
+1. Check whether you already have it. In Terminal, type:
+
+   ```bash
+   brew --version
+   ```
+
+   If you see a version number (for example `Homebrew 4.6.0`), skip to
+   [Installing Ollama with Homebrew](#installing-ollama-with-homebrew). If you
+   see `command not found: brew`, carry on.
+2. Paste this whole line into Terminal and press **Return**:
+
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+
+3. Type your Mac's login password when asked and press **Return**. Nothing
+   appears on screen while you type the password; that's normal.
+4. Press **Return** again when it asks you to confirm.
+5. If your Mac doesn't have Apple's **Command Line Tools**, the installer
+   downloads them. This can take 5 to 15 minutes. If a window pops up asking
+   to install them, click **Install**.
+6. When it finishes, look for a section called **Next steps** near the end.
+   On a Mac with **Apple silicon** (M1 or later) it asks you to run commands
+   that let Terminal find `brew`. They are usually these three lines; paste
+   them one at a time:
+
+   ```bash
+   echo >> ~/.zprofile
+   echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+   eval "$(/opt/homebrew/bin/brew shellenv)"
+   ```
+
+   If the commands in **Next steps** are different, use the ones it shows
+   you. On an **Intel** Mac there's usually nothing to do here.
+7. Check it worked:
+
+   ```bash
+   brew --version
+   ```
+
+   You should now see a version number. If you still see
+   `command not found: brew`, close Terminal, open it again, and retry.
+
+Not sure which kind of Mac you have? Click the Apple menu > **About This
+Mac**. It says **Chip: Apple M...** on Apple silicon, or
+**Processor: ... Intel** on an Intel Mac.
+
+#### Installing Ollama with Homebrew
+
+Homebrew offers Ollama two ways. Pick one:
+
+- **The Ollama app (recommended).** The same app as Option A, with the llama
+  icon in the menu bar:
+
+  ```bash
+  brew install --cask ollama-app
+  ```
+
+  Then open **Ollama** from your Applications folder. If macOS asks whether
+  you're sure you want to open it, click **Open**.
+
+- **Ollama without the app.** A Terminal-only version that runs quietly in
+  the background, with no menu bar icon:
+
+  ```bash
+  brew install ollama
+  brew services start ollama
+  ```
+
+  The second command starts Ollama now and every time you log in. To stop it
+  later, run `brew services stop ollama`.
+
+Check it installed:
+
+```bash
+ollama --version
+```
+
+To update Ollama later, run `brew upgrade ollama-app` (or `brew upgrade
+ollama` if you installed the version without the app).
+
+### Download his language model
+
+Whichever way you installed Ollama, finish with these steps:
+
+1. Download the language model he uses. In Terminal, type:
 
    ```bash
    ollama pull llama3.2
    ```
 
-   This downloads about 2 GB, one time only.
-6. Check that it worked:
+   This downloads about 2 GB, one time only. If you see
+   `could not connect to ollama`, Ollama isn't running yet: open it from
+   Applications, or run `brew services start ollama` if you used the
+   version without the app.
+2. Check that it worked:
 
    ```bash
    ollama list
@@ -341,7 +450,8 @@ Ollama isn't running or has no model.
 1. Is Ollama installed? Look for it in Applications. If it's missing, follow
    [section 3](#3-installing-ollama-his-brain).
 2. Is it running? Open it from Applications and look for the llama icon in
-   the menu bar.
+   the menu bar. If you installed the version without the app through
+   Homebrew, run `brew services start ollama`.
 3. Does it have a model? In Terminal, run `ollama list`. If the list is
    empty, run `ollama pull llama3.2`.
 4. Choose **Check Ollama...** from his menu.
@@ -349,6 +459,11 @@ Ollama isn't running or has no model.
 **The Ollama notice stopped appearing and I want it back.**
 Open the settings file, set `ollama_notice_dismissed` to `false`, save, and
 restart him. Or choose **Check Ollama...** from his menu at any time.
+
+**Terminal says `command not found: brew`.**
+Homebrew isn't installed, or Terminal can't find it yet. Follow
+[Installing Homebrew](#installing-homebrew), including step 6, then close and
+reopen Terminal.
 
 **Option + M does nothing, or he never reacts to typing.**
 He needs Accessibility permission. See
@@ -382,6 +497,12 @@ Make sure you ran `source .venv/bin/activate` first and that
 3. Delete his settings folder: `~/Library/Application Support/MrMacintosh`.
 4. If you added him to Login Items or Accessibility, remove him there too.
 
-Ollama is a separate program. To remove it, quit it, drag **Ollama** from
-Applications to the Trash, and delete the `~/.ollama` folder (which holds the
-downloaded models).
+Ollama is a separate program. To remove it:
+
+- **Installed from the website:** quit it and drag **Ollama** from
+  Applications to the Trash.
+- **Installed with Homebrew:** run `brew uninstall --cask ollama-app`, or
+  `brew services stop ollama` then `brew uninstall ollama` for the version
+  without the app.
+
+Then delete the `~/.ollama` folder, which holds the downloaded models.
