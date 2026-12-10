@@ -82,10 +82,32 @@ class OllamaSetupTests(unittest.TestCase):
         self.assertFalse(status.running)
         self.assertFalse(status.ready)
 
-    def test_declined_install_is_not_offered_again(self):
-        s = Settings(ollama_url="http://127.0.0.1:9", ollama_install_declined=True)
+    def test_missing_ollama_points_to_manual_and_never_installs(self):
+        s = Settings(ollama_url="http://127.0.0.1:9")
+        self.assertFalse(hasattr(ollama_setup, "install"))
+        self.assertTrue(ollama_setup.manual_path().exists())
         if not ollama_setup.check(s).installed:
+            self.assertIn("Manual.md", ollama_setup.not_installed_message())
+            with self.assertRaises(ollama_setup.SetupError):
+                ollama_setup.ensure(s, progress=lambda _m: None)
             self.assertFalse(ollama_setup.ask_in_terminal(s))
+
+
+class SpeechTests(unittest.TestCase):
+    def test_disabled_speaker_is_silent(self):
+        from mr_macintosh import speech
+
+        called = []
+        original = speech.speech_command
+        speech.speech_command = lambda text: called.append(text)
+        try:
+            speech.Speaker(enabled=False).say("hello")
+        finally:
+            speech.speech_command = original
+        self.assertEqual(called, [])
+
+    def test_macintalk_off_by_default(self):
+        self.assertFalse(Settings().macintalk_enabled)
 
 
 if __name__ == "__main__":

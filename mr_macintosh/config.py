@@ -38,11 +38,13 @@ class Settings:
     # Seconds without input before he starts napping.
     nap_after_seconds: int = 120
     sounds_enabled: bool = True
+    # Mr. MacinTalk: read his pop-ups and answers out loud.
+    macintalk_enabled: bool = False
     # Local brain.
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
-    # Set when the user chooses "Don't Ask Again" for installing Ollama.
-    ollama_install_declined: bool = False
+    # Set when the user chooses "Don't Remind Me" on the Ollama-missing notice.
+    ollama_notice_dismissed: bool = False
     # Weather needs a network lookup, so it is off unless the user opts in.
     weather_enabled: bool = False
     weather_location: str = ""

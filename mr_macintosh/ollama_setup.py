@@ -1,10 +1,10 @@
-"""Find, install, start, and stock Ollama (Mr. Macintosh's local brain).
+"""Find, start, and stock Ollama (Mr. Macintosh's local brain).
 
-check()   -> what is missing: the program, the running server, or the model.
-install() -> download and install Ollama for this operating system.
-ensure()  -> do whatever check() says is missing, reporting progress.
+check()  -> what is missing: the program, the running server, or the model.
+ensure() -> start Ollama and download a model if needed, reporting progress.
 
-Nothing here runs without the user saying yes first; the callers ask.
+Ollama itself is never installed automatically. When it's missing, callers
+point the user to Manual.md, which explains how to install it.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -26,8 +25,8 @@ from .config import Settings
 
 Progress = Callable[[str], None]
 
-MAC_DOWNLOAD_URL = "https://ollama.com/download/Ollama-darwin.zip"
-LINUX_INSTALL_SCRIPT = "https://ollama.com/install.sh"
+OLLAMA_DOWNLOAD_PAGE = "https://ollama.com/download"
+MANUAL_NAME = "Manual.md"
 MAC_APP_LOCATIONS = [Path("/Applications/Ollama.app"), Path.home() / "Applications/Ollama.app"]
 CLI_LOCATIONS = [
     Path("/usr/local/bin/ollama"),
@@ -110,82 +109,27 @@ def check(settings: Settings) -> Status:
 
 
 # ---------------------------------------------------------------------------
-# Installation
+# The user manual (Ollama is never installed automatically)
 # ---------------------------------------------------------------------------
 
-def _download(url: str, dest: Path, progress: Progress) -> None:
-    req = urllib.request.Request(url, headers={"User-Agent": "MrMacintosh/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            done, last = 0, -1
-            while chunk := resp.read(1 << 16):
-                out.write(chunk)
-                done += len(chunk)
-                if total:
-                    pct = done * 100 // total
-                    if pct != last and pct % 5 == 0:
-                        progress(f"Downloading Ollama... {pct}%")
-                        last = pct
-    except (urllib.error.URLError, OSError) as exc:
-        raise SetupError(f"Could not download Ollama from {url}: {exc}") from exc
+def manual_path() -> Path:
+    """Where Manual.md lives: next to the package, or inside the built .app."""
+    candidates = [Path(__file__).resolve().parent.parent / MANUAL_NAME]
+    if os.environ.get("RESOURCEPATH"):  # set by py2app inside Mr. Macintosh.app
+        candidates.insert(0, Path(os.environ["RESOURCEPATH"]) / MANUAL_NAME)
+    for p in candidates:
+        if p.exists():
+            return p
+    return candidates[-1]
 
 
-def _install_mac(progress: Progress) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        archive = Path(tmp) / "Ollama-darwin.zip"
-        _download(MAC_DOWNLOAD_URL, archive, progress)
-        progress("Unpacking Ollama...")
-        result = subprocess.run(["ditto", "-x", "-k", str(archive), tmp], capture_output=True, text=True)
-        app = Path(tmp) / "Ollama.app"
-        if result.returncode != 0 or not app.exists():
-            raise SetupError(f"Could not unpack the Ollama download. {result.stderr.strip()}")
-        # Prefer /Applications; fall back to ~/Applications if it isn't writable.
-        for dest_dir in (Path("/Applications"), Path.home() / "Applications"):
-            try:
-                dest_dir.mkdir(exist_ok=True)
-                if not os.access(dest_dir, os.W_OK):
-                    continue
-                dest = dest_dir / "Ollama.app"
-                if dest.exists():
-                    shutil.rmtree(dest)
-                progress(f"Copying Ollama to {dest_dir}...")
-                subprocess.run(["ditto", str(app), str(dest)], check=True, capture_output=True)
-                subprocess.run(["xattr", "-dr", "com.apple.quarantine", str(dest)], capture_output=True)
-                return
-            except (OSError, subprocess.CalledProcessError):
-                continue
-    raise SetupError("Could not copy Ollama into /Applications or ~/Applications.")
-
-
-def _install_linux(progress: Progress) -> None:
-    progress("Running the official Ollama install script (it may ask for your password)...")
-    result = subprocess.run(["sh", "-c", f"curl -fsSL {LINUX_INSTALL_SCRIPT} | sh"])
-    if result.returncode != 0:
-        raise SetupError(f"The Ollama install script failed (exit code {result.returncode}).")
-
-
-def _install_windows(progress: Progress) -> None:
-    if not shutil.which("winget"):
-        raise SetupError("winget is not available. Download Ollama from https://ollama.com/download instead.")
-    progress("Installing Ollama with winget...")
-    result = subprocess.run(
-        ["winget", "install", "-e", "--id", "Ollama.Ollama", "--accept-source-agreements", "--accept-package-agreements"]
+def not_installed_message() -> str:
+    return (
+        "Ollama isn't installed. Mr. Macintosh uses it as his local brain, but he "
+        "won't install it for you.\n"
+        f"Follow the \"Installing Ollama\" steps in the manual: {manual_path()}\n"
+        f"(Ollama downloads: {OLLAMA_DOWNLOAD_PAGE})"
     )
-    if result.returncode != 0:
-        raise SetupError(f"winget could not install Ollama (exit code {result.returncode}).")
-
-
-def install(progress: Progress = print) -> None:
-    if sys.platform == "darwin":
-        _install_mac(progress)
-    elif sys.platform.startswith("linux"):
-        _install_linux(progress)
-    elif sys.platform == "win32":
-        _install_windows(progress)
-    else:
-        raise SetupError(f"Automatic install isn't supported on {sys.platform}. See https://ollama.com/download")
-    progress("Ollama is installed.")
 
 
 # ---------------------------------------------------------------------------
@@ -250,10 +194,10 @@ def pull_model(settings: Settings, progress: Progress = print) -> None:
 
 
 def ensure(settings: Settings, progress: Progress = print) -> None:
-    """Install, start, and stock Ollama as needed. Raises SetupError on failure."""
+    """Start and stock Ollama as needed (never installs it). Raises SetupError on failure."""
     status = check(settings)
     if not status.installed:
-        install(progress)
+        raise SetupError(not_installed_message())
     if not server_running(settings):
         start_server(settings, progress)
     if not installed_models(settings):
@@ -265,16 +209,15 @@ def ensure(settings: Settings, progress: Progress = print) -> None:
 # ---------------------------------------------------------------------------
 
 def ask_in_terminal(settings: Settings) -> bool:
-    """Check for Ollama; offer to set it up. Returns True when it's ready."""
+    """Check for Ollama; offer to start it or fetch a model. Returns True when ready."""
     status = check(settings)
     if status.ready:
         return True
-    if settings.ollama_install_declined and not status.installed:
+    if not status.installed:
+        print(not_installed_message() + "\n")
         return False
     print(f"{status.describe()}. Mr. Macintosh uses it as his local brain.")
-    if not status.installed:
-        prompt = "Install Ollama and a language model automatically now? (about 2-3 GB) [y/N/never]: "
-    elif not status.running:
+    if not status.running:
         prompt = "Start Ollama now? [y/N]: "
     else:
         prompt = f"Download the {settings.ollama_model} model now? (about 2 GB) [y/N]: "
@@ -282,11 +225,6 @@ def ask_in_terminal(settings: Settings) -> bool:
         answer = input(prompt).strip().lower()
     except (EOFError, KeyboardInterrupt):
         print()
-        return False
-    if answer == "never":
-        settings.ollama_install_declined = True
-        settings.save()
-        print("Okay, I won't ask again. You can install it later with: python3 -m mr_macintosh --setup")
         return False
     if answer not in ("y", "yes"):
         return False

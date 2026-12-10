@@ -85,6 +85,7 @@ from .context import gather
 from .engine import EVENT_LABELS, ProbabilityEngine
 from . import ollama_setup
 from .sounds import Sounds
+from .speech import Speaker
 
 KEY_M = 46
 KEY_ESCAPE = 53
@@ -207,9 +208,10 @@ class FramePlayer:
 # ---------------------------------------------------------------------------
 
 class PopupController:
-    def __init__(self, settings: Settings, sounds: Sounds):
+    def __init__(self, settings: Settings, sounds: Sounds, speaker: Speaker):
         self.settings = settings
         self.sounds = sounds
+        self.speaker = speaker
         self.panel = overlay_panel(10, 10, NSStatusWindowLevel + 1)
         self.player = FramePlayer(self.panel)
         self.showing = False
@@ -238,6 +240,7 @@ class PopupController:
         self.panel.contentView().setFrame_(NSMakeRect(0, 0, w, h))
         self.panel.orderFrontRegardless()
         self.sounds.play("Sosumi")
+        AppHelper.callLater(0.6, self.speaker.say, text)  # after he slides into view
 
         def done() -> None:
             self.panel.orderOut_(None)
@@ -446,10 +449,11 @@ class DialogView(NSView):
 class ChatDialog:
     W, H = 440, 360
 
-    def __init__(self, brain: Brain, settings: Settings, sounds: Sounds):
+    def __init__(self, brain: Brain, settings: Settings, sounds: Sounds, speaker: Speaker):
         self.brain = brain
         self.settings = settings
         self.sounds = sounds
+        self.speaker = speaker
         self.history: list[Message] = []
         self.busy = False
         self.font = retro_font(12)
@@ -551,6 +555,7 @@ class ChatDialog:
 
     def hide(self) -> None:
         self.panel.orderOut_(None)
+        self.speaker.stop()
 
     def submit(self) -> None:
         question = str(self.field.stringValue()).strip()
@@ -581,6 +586,7 @@ class ChatDialog:
         if text.endswith(marker):
             storage.deleteCharactersInRange_((len(text) - len(marker), len(marker)))
         self._say(APP_NAME, answer)
+        self.speaker.say(answer)
         if ok:
             self.history += [Message("user", question), Message("assistant", answer)]
         self.busy = False
@@ -594,15 +600,16 @@ class MrMacintoshApp:
     def __init__(self):
         self.settings = Settings.load()
         self.sounds = Sounds(self.settings.sounds_enabled)
+        self.speaker = Speaker(self.settings.macintalk_enabled)
         self.brain = Brain(self.settings)
         self.engine = ProbabilityEngine(self.settings)
-        self.popup = PopupController(self.settings, self.sounds)
+        self.popup = PopupController(self.settings, self.sounds, self.speaker)
         self.perch = PerchController(self.settings)
-        self.dialog = ChatDialog(self.brain, self.settings, self.sounds)
+        self.dialog = ChatDialog(self.brain, self.settings, self.sounds, self.speaker)
         self.keystrokes = 0
         self.fetching = False
         self.monitors: list = []
-        self.installing = False
+        self.setting_up = False
 
     # -- appearance --------------------------------------------------------
 
@@ -672,6 +679,9 @@ class MrMacintoshApp:
         menu.addItem_(self.perch_item)
         self.sound_item = self._item("Sound Effects", self.toggle_sounds)
         menu.addItem_(self.sound_item)
+        self.macintalk_item = self._item("Mr. MacinTalk", self.toggle_macintalk)
+        self.macintalk_item.setToolTip_("Read his pop-ups and answers out loud")
+        menu.addItem_(self.macintalk_item)
 
         rarity_menu = NSMenu.alloc().init()
         self.rarity_items = {}
@@ -687,11 +697,12 @@ class MrMacintoshApp:
         self.brain_item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Brain: checking...", None, "")
         self.brain_item.setEnabled_(False)
         menu.addItem_(self.brain_item)
-        self.setup_item = self._item("Set Up Ollama...", lambda: self.offer_ollama_setup(explicit=True))
+        self.setup_item = self._item("Check Ollama...", lambda: self.offer_ollama_setup(explicit=True))
         menu.addItem_(self.setup_item)
         self.access_item = self._item("Allow Typing & Shortcut Access...", self.open_accessibility)
         menu.addItem_(self.access_item)
         menu.addItem_(self._item("Open Settings File", self.open_settings))
+        menu.addItem_(self._item("Open User Manual", self.open_manual))
         menu.addItem_(NSMenuItem.separatorItem())
         menu.addItem_(self._item("Quit Mr. Macintosh", lambda: NSApp.terminate_(None), "q"))
         return menu
@@ -700,12 +711,13 @@ class MrMacintoshApp:
         s = self.settings
         self.perch_item.setState_(NSOnState if s.perch_enabled else NSOffState)
         self.sound_item.setState_(NSOnState if s.sounds_enabled else NSOffState)
+        self.macintalk_item.setState_(NSOnState if s.macintalk_enabled else NSOffState)
         for n, item in self.rarity_items.items():
             item.setState_(NSOnState if s.rarity == n else NSOffState)
         self.access_item.setHidden_(accessibility_trusted(prompt=False))
 
         def check() -> None:
-            if self.installing:
+            if self.setting_up:
                 return
             try:
                 label, ready = f"Brain: {self.brain.model()} (local)", True
@@ -732,12 +744,28 @@ class MrMacintoshApp:
         self.sounds.enabled = self.settings.sounds_enabled
         self.settings.save()
 
+    def toggle_macintalk(self) -> None:
+        self.settings.macintalk_enabled = not self.settings.macintalk_enabled
+        self.speaker.enabled = self.settings.macintalk_enabled
+        self.settings.save()
+        if self.settings.macintalk_enabled:
+            self.speaker.say("Hello. I am Mr. MacinTalk.")
+        else:
+            self.speaker.stop()
+
     def set_rarity(self, n: int) -> None:
         self.settings.rarity = n
         self.settings.save()
 
     def open_settings(self) -> None:
         subprocess.Popen(["open", "-t", str(Settings.path())])
+
+    def open_manual(self) -> None:
+        path = ollama_setup.manual_path()
+        if not path.exists():
+            self._alert("Manual not found", f"Expected it at {path}.")
+            return
+        subprocess.Popen(["open", "-t", str(path)])
 
     def open_accessibility(self) -> None:
         accessibility_trusted(prompt=True)
@@ -747,8 +775,8 @@ class MrMacintoshApp:
     # -- Ollama setup --------------------------------------------------------
 
     def offer_ollama_setup(self, explicit: bool = False) -> None:
-        """Check for Ollama in the background; ask before installing anything."""
-        if self.installing:
+        """Check for Ollama in the background. Never installs it."""
+        if self.setting_up:
             return
 
         def work() -> None:
@@ -766,42 +794,53 @@ class MrMacintoshApp:
             # Already installed: just start it, no need to ask.
             self._run_setup("Starting Ollama...")
             return
-        if not status.installed and self.settings.ollama_install_declined and not explicit:
+        if not status.installed:
+            if self.settings.ollama_notice_dismissed and not explicit:
+                return
+            self._ollama_missing_notice()
             return
 
         alert = NSAlert.alloc().init()
-        if not status.installed:
-            alert.setMessageText_("Ollama isn't installed")
-            alert.setInformativeText_(
-                "Mr. Macintosh thinks with Ollama, a free program that runs AI models on your Mac. "
-                "Nothing is sent to the cloud.\n\n"
-                "Install it automatically? This downloads Ollama and the "
-                f"{self.settings.ollama_model} model (about 2-3 GB in total)."
-            )
-            alert.addButtonWithTitle_("Install")
-        else:
-            alert.setMessageText_("Ollama needs a language model")
-            alert.setInformativeText_(
-                f"Ollama is running but has no models. Download {self.settings.ollama_model} "
-                "now? (about 2 GB, one time only)"
-            )
-            alert.addButtonWithTitle_("Download")
+        alert.setMessageText_("Ollama needs a language model")
+        alert.setInformativeText_(
+            f"Ollama is running but has no models. Download {self.settings.ollama_model} "
+            "now? (about 2 GB, one time only)"
+        )
+        alert.addButtonWithTitle_("Download")
         alert.addButtonWithTitle_("Not Now")
-        if not status.installed:
-            alert.addButtonWithTitle_("Don't Ask Again")
-        alert.setIcon_(to_nsimage(sprites.upper_body(sprites.base_sprite()).crop((0, 0, 119, 100))))
+        alert.setIcon_(self._alert_icon())
+        NSApp.activateIgnoringOtherApps_(True)
+        if alert.runModal() == NSAlertFirstButtonReturn:
+            self._run_setup("Getting Ollama ready...")
+
+    def _ollama_missing_notice(self) -> None:
+        """Ollama isn't installed: point to the manual instead of installing it."""
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("Ollama isn't installed")
+        alert.setInformativeText_(
+            "Mr. Macintosh thinks with Ollama, a free program that runs AI models on your Mac. "
+            "He won't install it for you.\n\n"
+            "The user manual (Manual.md) shows how to install it, step by step. Until then, "
+            "his pop-ups use built-in lines and he can't answer questions."
+        )
+        alert.addButtonWithTitle_("Open Manual")
+        alert.addButtonWithTitle_("Not Now")
+        alert.addButtonWithTitle_("Don't Remind Me")
+        alert.setIcon_(self._alert_icon())
         NSApp.activateIgnoringOtherApps_(True)
         choice = alert.runModal()
         if choice == NSAlertFirstButtonReturn:
-            self.settings.ollama_install_declined = False
-            self.settings.save()
-            self._run_setup("Getting Ollama ready...")
-        elif choice != NSAlertSecondButtonReturn:  # Don't Ask Again
-            self.settings.ollama_install_declined = True
+            self.open_manual()
+        elif choice != NSAlertSecondButtonReturn:  # Don't Remind Me
+            self.settings.ollama_notice_dismissed = True
             self.settings.save()
 
+    @staticmethod
+    def _alert_icon():
+        return to_nsimage(sprites.upper_body(sprites.base_sprite()).crop((0, 0, 119, 100)))
+
     def _run_setup(self, first_message: str) -> None:
-        self.installing = True
+        self.setting_up = True
         self.brain_item.setTitle_(f"Brain: {first_message}")
         self.status_item.button().setToolTip_(first_message)
 
@@ -819,7 +858,7 @@ class MrMacintoshApp:
         threading.Thread(target=work, daemon=True).start()
 
     def _setup_finished(self, error: str | None) -> None:
-        self.installing = False
+        self.setting_up = False
         self.brain._model = None  # pick up the newly installed model
         self.status_item.button().setToolTip_(f"{APP_NAME} (click to talk, right-click for options)")
         if error:

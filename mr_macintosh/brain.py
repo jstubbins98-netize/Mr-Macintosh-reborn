@@ -182,6 +182,6 @@ def offline_quip(ctx: Context) -> str:
 
 OFFLINE_ANSWER = (
     "My brain is unplugged. I think with a local model through Ollama, and I "
-    "can't reach it right now. Install it from ollama.com, run 'ollama pull "
-    "llama3.2', and ask me again."
+    "can't reach it right now. See \"Installing Ollama\" in Manual.md, then "
+    "ask me again."
 )

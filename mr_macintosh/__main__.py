@@ -3,7 +3,7 @@
     python -m mr_macintosh            run the menu bar app (macOS)
     python -m mr_macintosh --chat     talk to him in the terminal (any OS)
     python -m mr_macintosh --peek     get one observation in the terminal
-    python -m mr_macintosh --setup    check for Ollama and offer to install it
+    python -m mr_macintosh --setup    check for Ollama (points to Manual.md if missing)
     python -m mr_macintosh --preview  save sample animation frames as PNGs
     python -m mr_macintosh --odds N   simulate N passive events
 """
@@ -23,10 +23,12 @@ def chat() -> None:
     from .config import Settings
     from .context import gather
     from .ollama_setup import ask_in_terminal
+    from .speech import Speaker
 
     settings = Settings.load()
     ask_in_terminal(settings)
     brain = Brain(settings)
+    speaker = Speaker(settings.macintalk_enabled)
     history: list[Message] = []
     status = f"local model {brain.model()}" if brain.available() else "offline (Ollama not reachable)"
     print(f"{APP_NAME} [{status}]. Type a question, or 'quit' to leave.\n")
@@ -47,6 +49,7 @@ def chat() -> None:
         except BrainUnavailable as exc:
             answer = f"{OFFLINE_ANSWER} ({exc})"
         print(f"{APP_NAME}: {answer}\n")
+        speaker.say(answer)
 
 
 def peek() -> None:
@@ -54,12 +57,15 @@ def peek() -> None:
     from .config import Settings
     from .context import gather
     from .ollama_setup import ask_in_terminal
+    from .speech import Speaker
 
     settings = Settings.load()
     ask_in_terminal(settings)
     ctx = gather(settings, "the user asked him to peek out")
     print(f"[{ctx.describe()}]")
-    print(f"{APP_NAME}: {Brain(settings).quip(ctx)}")
+    line = Brain(settings).quip(ctx)
+    print(f"{APP_NAME}: {line}")
+    Speaker(settings.macintalk_enabled).say(line, wait=True)
 
 
 def setup() -> None:
@@ -67,8 +73,6 @@ def setup() -> None:
     from .ollama_setup import ask_in_terminal, check
 
     settings = Settings.load()
-    settings.ollama_install_declined = False  # asking explicitly overrides "never"
-    settings.save()
     if check(settings).ready:
         print("Ollama is ready. His brain is plugged in.")
         return
@@ -96,7 +100,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="mr_macintosh", description=f"{APP_NAME}: The Ghost in the Menu Bar")
     parser.add_argument("--chat", action="store_true", help="talk to him in the terminal")
     parser.add_argument("--peek", action="store_true", help="print one observation and exit")
-    parser.add_argument("--setup", action="store_true", help="check for Ollama and offer to install it")
+    parser.add_argument("--setup", action="store_true", help="check for Ollama; points to Manual.md if it is missing")
     parser.add_argument("--preview", nargs="?", const="preview", metavar="DIR", help="save sample frames as PNGs")
     parser.add_argument("--odds", type=int, metavar="N", help="simulate N passive events")
     parser.add_argument("--version", action="version", version=__version__)

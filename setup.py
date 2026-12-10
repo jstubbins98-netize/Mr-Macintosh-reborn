@@ -17,6 +17,7 @@ setup(
     options={
         "py2app": {
             "argv_emulation": False,
+            "resources": ["Manual.md"],
             "packages": ["mr_macintosh", "PIL"],
             "plist": {
                 "CFBundleName": "Mr. Macintosh",
